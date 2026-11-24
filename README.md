@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.49.0 (build …), md5 of the sources
+make version        # 4.50.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -302,6 +302,27 @@ enough. The process slept rather than spun, and no watchdog saw it.
 The suspend is off by default now. Offscreen videos keep decoding, which
 costs CPU on a long scroller. `--media-suspend`, or `media_suspend = yes`,
 hands it back to WebKit.
+
+## When a call connects but has no microphone or camera
+
+WebKit refuses a TURN url that carries a query string it does not like:
+
+```
+turn:turnfra02.fra.zoom.us:3478?transport=udp
+  -> SyntaxError: Invalid TURN URL query string
+```
+
+That url is what RFC 7065 specifies. The throw comes out of the
+`RTCPeerConnection` constructor, inside the page's own promise, so all
+the page reports is that the call failed. It only shows up when a
+direct connection fails and the page retries through a relay - which
+is the moment a call needs one most.
+
+The query says no more than the scheme already does, udp for `turn:`
+and tcp for `turns:`, so it is dropped and the connection retried. The
+page's own config is tried first and only stripped once WebKit has
+refused it. `--rtc-trace` logs `ice-servers`, `rtc-new-threw` and
+`turn-url-fix`. `--no-turn-fix`, or `turn_fix = no`, turns it off.
 
 ## When a looping clip flickers or sticks on one frame
 

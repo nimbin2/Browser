@@ -44,6 +44,7 @@ static guint    g_capture_watch;
 /* camera / media behaviour */
 static gboolean g_cam_fix = TRUE;          /* install the shim (--no-cam-fix: nothing) */
 static gboolean g_loop_fix = TRUE;         /* loop short videos from script, not WebKit */
+static gboolean g_turn_fix = TRUE;         /* retry a refused TURN url without its query */
 /*
  * The shim carries more than camera repairs: --rtc-trace, --web-compat,
  * --no-mic and the offer fixes all ride in it. Installing it must not
@@ -360,6 +361,59 @@ static const char *SHIM_JS =
 "  try{var LP=HTMLMediaElement.prototype,oP=LP.play;"
 "    LP.play=function(){if(this.tagName==='VIDEO')fix(this);"
 "                       return oP.apply(this,arguments);};}catch(e){}"
+"})();}"
+
+/* ---- TURN urls ----
+ *
+ * Zoom hands WebKit four ordinary relay urls
+ *
+ *   turn:turnfra02.fra.zoom.us:3478?transport=udp
+ *   turns:turnfra02.fra.zoom.us:443?transport=tcp
+ *
+ * and the constructor throws SyntaxError: Invalid TURN URL query
+ * string. That is what RFC 7065 says a TURN url looks like, so WebKit
+ * is the one in the wrong here, and it only bites when a page falls
+ * back to a relay: the direct attempt fails, the retry carrying TURN
+ * servers throws inside the page's own promise, and the call never
+ * gets media - no microphone, no camera, no sound.
+ *
+ * The query restates the scheme's default in both forms we have seen,
+ * udp for turn: and tcp for turns:, so dropping it keeps the meaning.
+ * The page's config is tried untouched first and stripped only once
+ * WebKit has refused it, so a page that works is never interfered
+ * with. --no-turn-fix turns it off.
+ */
+"if(C.turnFix&&window.RTCPeerConnection){(function(){"
+"  var O=window.RTCPeerConnection;"
+"  function strip(cfg){"
+"    if(!cfg||!cfg.iceServers||!cfg.iceServers.length)return null;"
+"    var hit=0,out=[],k;"
+"    for(var i=0;i<cfg.iceServers.length;i++){"
+"      var s=cfg.iceServers[i]||{},u=s.urls;"
+"      var a=(typeof u==='string')?[u]:(u||[]),b=[];"
+"      for(var j=0;j<a.length;j++){"
+"        var x=String(a[j]),m=x.match(/^(turns?:[^?]*)\\?/);"
+"        if(m){b.push(m[1]);hit++;}else b.push(x);"
+"      }"
+"      var c={};for(k in s)c[k]=s[k];c.urls=b;out.push(c);"
+"    }"
+"    if(!hit)return null;"
+"    var n={};for(k in cfg)n[k]=cfg[k];n.iceServers=out;"
+"    return {cfg:n,hit:hit};"
+"  }"
+"  function W(){"
+"    try{return new O(arguments[0],arguments[1]);}"
+"    catch(e){"
+"      var f=(e&&e.name==='SyntaxError')?strip(arguments[0]):null;"
+"      if(!f)throw e;"
+"      post({ev:'turn-url-fix',stripped:f.hit,was:String((e&&e.message)||e)});"
+"      return new O(f.cfg,arguments[1]);"
+"    }"
+"  }"
+"  W.prototype=O.prototype;"
+"  ['generateCertificate'].forEach(function(m){if(O[m])W[m]=O[m].bind(O);});"
+"  window.RTCPeerConnection=W;"
+"  if(window.webkitRTCPeerConnection)window.webkitRTCPeerConnection=W;"
 "})();}"
 
 /* ---- getUserMedia ---- */
@@ -1947,6 +2001,7 @@ on_script_message (WebKitUserContentManager *ucm, JSCValue *value, gpointer u)
         ev_is (s, "rtc-wrapped")   || ev_is (s, "rtc-missing") ||
         ev_is (s, "rtc-new")       || ev_is (s, "rtc-call") ||
         ev_is (s, "ice-servers")   || ev_is (s, "rtc-new-threw") ||
+        ev_is (s, "turn-url-fix")  ||
         ev_is (s, "rtc-stats")     || ev_is (s, "rtc-error") ||
         ev_is (s, "sdp")           ||
         ev_is (s, "page-error")    || ev_is (s, "page-reject") ||
@@ -2130,7 +2185,7 @@ build_shim (void)
         "maxW:%d,maxH:%d,maxFps:%d,"
         "ssrcFix:%s,codecs:%s,rtcTrace:%s,paramsFix:%s,silentSplit:%s,"
         "compat:%s,noMic:%s,fpsLoose:%s,"
-        "match:%s,micMatch:%s,watchdog:%s,stall:%d,loopFix:%s,debug:%s};",
+        "match:%s,micMatch:%s,watchdog:%s,stall:%d,loopFix:%s,turnFix:%s,debug:%s};",
         g_cam_fix        ? "true" : "false",
         (g_cam_repair && g_cam_relax)      ? "true" : "false",
         (g_cam_repair && g_cam_keepalive)  ? "true" : "false",
@@ -2149,6 +2204,7 @@ build_shim (void)
         g_media_watchdog ? "true" : "false",
         g_stall_timeout,
         g_loop_fix       ? "true" : "false",
+        g_turn_fix       ? "true" : "false",
         g_shim_debug     ? "true" : "false");
 
     char *js = g_strconcat (cfg, SHIM_JS, NULL);
@@ -2420,6 +2476,12 @@ big_usage_options (GString *s)
 "webrtc (the repairs below are on by default):\n"
 "  --no-fix-webrtc     turn off --sdp-ssrc-fix, --rtc-params-fix and the\n"
 "                      silent-audio split at once (fix_webrtc = no)\n"
+"  --no-turn-fix       do not retry a TURN url WebKit refuses. On by\n"
+"                      default: WebKit rejects a valid turn: url that\n"
+"                      carries ?transport=udp with SyntaxError, which\n"
+"                      kills any call that falls back to a relay. The\n"
+"                      query is dropped and the connection retried\n"
+"                      (turn_fix = no)\n"
 "  --no-loop-fix       leave looping videos to WebKit. On by default:\n"
 "                      WebKit's loop attribute wedges mid-seek on a short\n"
 "                      clip, so the element freezes on one frame. The fix\n"
@@ -2613,6 +2675,7 @@ big_parse_arg (int argc, char **argv, int *i)
     }
     if (!strcmp (a, "--no-fix-webrtc"))  { set_fix_webrtc (FALSE); return TRUE; }
     if (!strcmp (a, "--no-loop-fix"))    { g_loop_fix = FALSE; return TRUE; }
+    if (!strcmp (a, "--no-turn-fix"))    { g_turn_fix = FALSE; return TRUE; }
     if (!strcmp (a, "--no-cam-size-fix") || !strcmp (a, "--no-framerate-fix")) {
         g_fps_loose = FALSE;
         return TRUE;
@@ -2764,6 +2827,11 @@ big_cfg_set (const char *key, const char *value)
     /* loop_fix = no  (the same as --no-loop-fix) */
     if (!g_ascii_strcasecmp (key, "loop_fix")) {
         g_loop_fix = truthy_value (value);
+        return TRUE;
+    }
+    /* turn_fix = no  (the same as --no-turn-fix) */
+    if (!g_ascii_strcasecmp (key, "turn_fix")) {
+        g_turn_fix = truthy_value (value);
         return TRUE;
     }
     /*
@@ -3152,7 +3220,7 @@ big_startup (void)
     if (g_media_debug)
         dump_gstreamer_env ();
 
-    if (g_cam_fix || g_media_watchdog || g_loop_fix)
+    if (g_cam_fix || g_media_watchdog || g_loop_fix || g_turn_fix)
         g_shim_js = build_shim ();
 
     /* runs once the main loop starts, i.e. after the window is up */
