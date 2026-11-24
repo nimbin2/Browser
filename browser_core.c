@@ -1282,6 +1282,16 @@ static const struct { const char *id; gboolean on; } FEATURE_DEFAULTS[] = {
     { "FileSystem",               TRUE },
     { "AccessHandle",             TRUE },
     { "FileSystemWritableStream", TRUE },
+    /*
+     * screen.orientation does not exist without these, and a site that
+     * reads it on the way into its own setup - apple.com does, from a
+     * promise - throws there and renders nothing below the fold. The
+     * locking half only adds lock() and unlock(), which still want
+     * fullscreen to succeed, but a site that checks for them before
+     * calling finds them.
+     */
+    { "ScreenOrientationAPI",        TRUE },
+    { "ScreenOrientationLockingAPI", TRUE },
 };
 
 static void

@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.47.0 (build …), md5 of the sources
+make version        # 4.48.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -280,6 +280,8 @@ and a page that stores data cannot see the API at all without them:
 | `StorageAPIEstimate` | `navigator.storage.estimate()` undefined |
 | `FileSystem` | `navigator.storage.getDirectory()` undefined |
 | `AccessHandle` + `FileSystemWritableStream` | `createWritable()` absent, so OPFS is read-only |
+| `ScreenOrientationAPI` | `screen.orientation` undefined |
+| `ScreenOrientationLockingAPI` | its `lock()` and `unlock()` undefined |
 
 `createWritable` needs both of the last two: it is declared
 `[EnabledBySetting=AccessHandleEnabled&FileSystemWritableStreamEnabled]`,
