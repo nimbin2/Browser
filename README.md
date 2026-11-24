@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.48.0 (build …), md5 of the sources
+make version        # 4.49.0 (build …), md5 of the sources
 ```
 
 ## Usage

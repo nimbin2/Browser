@@ -973,8 +973,24 @@ static const char *SHIM_JS =
 "      });"
 "    });"
 "  },3000);"
+/*
+ * The urls a page hands us, before WebKit judges them. WebKit is
+ * stricter here than the other engines - it rejects a TURN url whose
+ * query string is not exactly transport=udp or transport=tcp with
+ * SyntaxError: Invalid TURN URL query string - and the throw comes out
+ * of the constructor, inside whatever promise the page was building its
+ * media in, so all the page reports is that it failed. Logging the urls
+ * and the throw says which one it was.
+ */
 "  function W(){"
-"    var pc=new O(arguments[0],arguments[1]);"
+"    var cfg=arguments[0]||{},pc;"
+"    try{var us=[],L=cfg.iceServers||[];"
+"      for(var q=0;q<L.length;q++){var u=L[q]&&L[q].urls;"
+"        u=(typeof u==='string')?[u]:(u||[]);"
+"        for(var z=0;z<u.length;z++)us.push(String(u[z]));}"
+"      post({ev:'ice-servers',n:us.length,urls:us.slice(0,16)});}catch(x){}"
+"    try{pc=new O(arguments[0],arguments[1]);}"
+"    catch(e){post({ev:'rtc-new-threw',err:String(e&&e.name),msg:String(e&&e.message)});throw e;}"
 "    pcs.push(pc);var id=pcs.length-1;"
 "    post({ev:'rtc-new',pc:id});"
 "    ['icegatheringstatechange','iceconnectionstatechange',"
@@ -1134,8 +1150,17 @@ static const char *SHIM_JS =
 "        var tr=trs.filter(function(t){return w.mid!==null&&t.mid===w.mid;})[0];"
 "        var q;try{q=(tr&&tr.sender&&tr.sender.getStats)?tr.sender.getStats():pc.getStats();}"
 "        catch(e){q=pc.getStats();}"
+/*
+ * getStats on a sender whose transceiver is already going away resolves
+ * to nothing, and this then() had no guard and no catch, so it threw
+ * TypeError: undefined is not an object (evaluating 'r.forEach') as an
+ * unhandled rejection and took the whole SSRC mapping for that
+ * connection with it. The stats poller further down has always guarded
+ * the same case; this one did not.
+ */
 "        return Promise.resolve(q).then(function(r){"
 "          var hit=null,cid=null,cod={};"
+"          if(!r||!r.forEach)return;"
 "          r.forEach(function(st){if(st.type==='codec')cod[st.id]=st;});"
 "          r.forEach(function(st){"
 "            if(st.type!=='outbound-rtp'||!st.ssrc||hit)return;"
@@ -1155,7 +1180,9 @@ static const char *SHIM_JS =
 "        if(Date.now()-t0<15000){setTimeout(look,150);return;}"
 "        left.forEach(function(w){delete SS.pending[w.fake];"
 "          post({ev:'ssrc-real-missing',kind:w.kind,mid:w.mid,fake:+w.fake});});"
-"      });"
+/* A throw in the handler above rejects this chain, and the per-item
+ * handler cannot catch it, so the chain needs one of its own. */
+"      }).catch(function(){});"
 "    }"
 "    look();"
 "  }"
@@ -1919,6 +1946,7 @@ on_script_message (WebKitUserContentManager *ucm, JSCValue *value, gpointer u)
         ev_is (s, "video-audio-rejoin") || ev_is (s, "gum-fps-loosened") ||
         ev_is (s, "rtc-wrapped")   || ev_is (s, "rtc-missing") ||
         ev_is (s, "rtc-new")       || ev_is (s, "rtc-call") ||
+        ev_is (s, "ice-servers")   || ev_is (s, "rtc-new-threw") ||
         ev_is (s, "rtc-stats")     || ev_is (s, "rtc-error") ||
         ev_is (s, "sdp")           ||
         ev_is (s, "page-error")    || ev_is (s, "page-reject") ||
