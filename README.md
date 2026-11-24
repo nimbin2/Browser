@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.50.0 (build …), md5 of the sources
+make version        # 4.51.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -302,6 +302,28 @@ enough. The process slept rather than spun, and no watchdog saw it.
 The suspend is off by default now. Offscreen videos keep decoding, which
 costs CPU on a long scroller. `--media-suspend`, or `media_suspend = yes`,
 hands it back to WebKit.
+
+## When the camera picture is grey
+
+A laptop with an infrared camera beside the colour one exposes several
+v4l2 nodes under one identical label, and the greyscale node is the IR
+sensor. A page that takes the first camera can get that one, which
+looks like a camera that starts and shows nothing.
+
+`cam_match` takes a label, a deviceId prefix, or `#1`, `#2` to pick by
+position - position being the only thing that separates two devices
+with the same name. Run once with any value set and the `cam-pin`
+event lists every candidate with its number and id:
+
+```
+cam-pin match:"#1" found:true have:[
+  {n:1, id:"D30C3CBF", label:"Integrated RGB Camera: Integrat"},
+  {n:2, id:"9F8E7D6C", label:"Integrated RGB Camera: Integrat"}]
+```
+
+Check which node is which with `v4l2-ctl -d /dev/videoN --all`: the one
+whose pixel format is `GREY` is the infrared camera. `mic_match` works
+the same way.
 
 ## When a call connects but has no microphone or camera
 

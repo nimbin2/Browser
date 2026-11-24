@@ -517,15 +517,35 @@ static const char *SHIM_JS =
  * nothing to match yet: try again once a stream has been handed out. */
 "    if(!l.some(function(d){return d.label;}))return null;"
 "    pinTried=true;"
-"    function find(kind,m){m=m.toLowerCase();"
-"      for(var i=0;i<l.length;i++)"
-"        if(l[i].kind===kind&&(l[i].label||'').toLowerCase().indexOf(m)>=0)return l[i].deviceId;"
+/*
+ * A laptop with an infrared camera beside the colour one gives both
+ * the same label, byte for byte - on a P14s all four of the webcam's
+ * v4l2 nodes are "Integrated RGB Camera", and the greyscale one is the
+ * IR sensor - so a label can no longer tell them apart and a page that
+ * takes the first one can end up with a grey picture. #1, #2 pick by
+ * position among that kind, which is the only thing left that
+ * separates them; a deviceId prefix works too, for when the order is
+ * not stable. The candidates go out with the event either way, so one
+ * run says what there was to choose from.
+ */
+"    function of(kind){var o=[];"
+"      for(var i=0;i<l.length;i++)if(l[i].kind===kind)o.push(l[i]);return o;}"
+"    function show(o){return o.map(function(d,i){"
+"      return {n:i+1,id:String(d.deviceId||'').slice(0,8),label:d.label||''};});}"
+"    function find(kind,m){var o=of(kind),q=String(m),x=q.match(/^#(\\d+)$/);"
+"      if(x){var d=o[+x[1]-1];return d?d.deviceId:null;}"
+"      q=q.toLowerCase();"
+"      for(var i=0;i<o.length;i++)"
+"        if((o[i].label||'').toLowerCase().indexOf(q)>=0)return o[i].deviceId;"
+"      for(var j=0;j<o.length;j++)"
+"        if(String(o[j].deviceId||'').toLowerCase().indexOf(q)===0)return o[j].deviceId;"
 "      return null;}"
 "    if(C.match){pinned=find('videoinput',C.match);"
-"      post({ev:'cam-pin',match:C.match,found:!!pinned});}"
+"      post({ev:'cam-pin',match:C.match,found:!!pinned,"
+"            have:show(of('videoinput'))});}"
 "    if(C.micMatch){pinnedA=find('audioinput',C.micMatch);"
 "      post({ev:'mic-pin',match:C.micMatch,found:!!pinnedA,"
-"            have:l.filter(function(d){return d.kind==='audioinput';}).map(function(d){return d.label;})});}"
+"            have:show(of('audioinput'))});}"
 "    return pinned;"
 "  }).catch(function(){return null;});"
 "}"
@@ -681,7 +701,9 @@ static const char *SHIM_JS =
 "if(origEnum)md.enumerateDevices=function(){"
 "  return origEnum().then(function(l){"
 "    if(C.debug){"
-"      var lst=l.map(function(d){return {kind:d.kind,label:d.label};});"
+"      var ctr={},lst=l.map(function(d){"
+"        var n=(ctr[d.kind]=(ctr[d.kind]||0)+1);"
+"        return {kind:d.kind,n:n,id:String(d.deviceId||'').slice(0,8),label:d.label};});"
 "      var key=JSON.stringify(lst);"
 "      if(key!==lastDevices){lastDevices=key;post({ev:'devices',list:lst});}"
 "    }"
@@ -2453,7 +2475,11 @@ big_usage_options (GString *s)
 "                      is built but off on GTK, and if a page still sees no\n"
 "                      screen.orientation, supply a static one. Zoom's media\n"
 "                      code reads screen.orientation.type and throws without it\n"
-"  --cam-match TEXT    prefer the camera whose label contains TEXT\n"
+"  --cam-match TEXT    prefer the camera whose label contains TEXT, or\n"
+"                      #1, #2 to pick by position, or a deviceId prefix.\n"
+"                      A laptop with an infrared camera gives both the\n"
+"                      same label, and the IR one is grey, so position\n"
+"                      is what separates them (cam_match)\n"
 "  --mic-match TEXT    prefer the microphone whose label contains TEXT, for\n"
 "                      pages that just take the first one (mic_match)\n"
 "  --cam-retries N     retries with looser constraints (default: %d)\n"
