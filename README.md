@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.51.0 (build …), md5 of the sources
+make version        # 4.52.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -101,6 +101,33 @@ microphone answers.
 `key = value`, `#` comments, colours as `RRGGBB[AA]`. The command line wins.
 Every key is also an option: `--hl=ff8800`. `-c PATH` reads one file only,
 `-n` reads none.
+
+## Media mode
+
+`F2` toggles it, and a frame round the window shows it is on. While it is
+on, `Ctrl+click` hands a link to an external player instead of following
+it. Nothing happens until a player is set:
+
+```
+player = umpv
+image_viewer = imv
+```
+
+Every link goes to the player by default - the player is what knows
+what it can play, and mpv with yt-dlp behind it covers far more sites
+than a list here could. So a YouTube video, a playlist, an
+ardmediathek.de page and a bare `.mp4` all work.
+
+`player_match` narrows it to comma separated parts of the address, with
+the word `youtube` standing for YouTube videos, shorts, live and
+playlists:
+
+```
+player_match = youtube, ardmediathek.de
+```
+
+Files ending in a video extension always match. Images, and links to
+images, go to `image_viewer` instead, downloaded first.
 
 ## Safari version
 

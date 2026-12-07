@@ -89,12 +89,30 @@ static char       *g_download_dir;
 static char       *g_player;
 static char       *g_image_viewer;
 static gboolean    g_media_mode;
-static char      **g_player_match;   /* NULL: the YouTube set below */
+static char      **g_player_match;   /* NULL: PLAYER_MATCH_DEFAULT below */
 
-static const char *const PLAYER_MATCH_DEFAULT[] = {
+/*
+ * The set this started with, now reachable as the word youtube in
+ * --player-match rather than being the only thing that works.
+ */
+static const char *const PLAYER_MATCH_YOUTUBE[] = {
     "youtube.com/watch", "youtube.com/shorts/", "youtube.com/live/",
-    "youtube.com/embed/", "youtube-nocookie.com/embed/", "youtu.be/", NULL
+    "youtube.com/playlist", "youtube.com/embed/",
+    "youtube-nocookie.com/embed/", "youtu.be/", NULL
 };
+
+/*
+ * Every link, by default. Media mode is a mode: while it is on, a
+ * modified click means "hand this one to the player", and the player is
+ * the thing that knows what it can play - mpv with yt-dlp behind it
+ * reaches far more sites than a list kept here ever would. A list was
+ * also why a YouTube playlist, or an ard.de page, was followed as an
+ * ordinary link instead of being handed over: neither was in it.
+ *
+ * --player-match narrows it again, and the word youtube in that list
+ * stands for the set above.
+ */
+static const char *const PLAYER_MATCH_DEFAULT[] = { "*", NULL };
 
 /* direct files, by the end of the path */
 static const char *const VIDEO_EXT[] = {
@@ -2402,9 +2420,13 @@ usage (const char *argv0, gboolean to_stdout)
 "  --media             start in media mode (F2 toggles it): <mod>+click\n"
 "                      on a video sends it to the player, on an image or\n"
 "                      an image link to the viewer. A frame shows the mode\n"
-"  --player-match LIST which links are videos, comma separated parts of\n"
-"                      the address (default: YouTube videos, shorts and\n"
-"                      live, plus .mp4 .webm .mkv .m3u8 ... files)\n"
+"  --player-match LIST which links go to the player, comma separated\n"
+"                      parts of the address. The default is * - every\n"
+"                      link, and the player decides what it can play.\n"
+"                      Narrow it with parts like ardmediathek.de, or the\n"
+"                      word youtube for YouTube videos, shorts, live and\n"
+"                      playlists. Files with a video extension (.mp4\n"
+"                      .webm .mkv .m3u8 ...) always match\n"
 "\n"
 "page:\n"
 "  --css FILE          inject FILE as a user stylesheet\n"
@@ -3499,7 +3521,15 @@ is_video_uri (const char *uri)
     for (int i = 0; pats[i]; i++) {
         if (!*pats[i])
             continue;
-        if (!strcmp (pats[i], "*") || strstr (uri, pats[i]))
+        if (!strcmp (pats[i], "*"))
+            return TRUE;
+        if (!g_ascii_strcasecmp (pats[i], "youtube")) {
+            for (int j = 0; PLAYER_MATCH_YOUTUBE[j]; j++)
+                if (strstr (uri, PLAYER_MATCH_YOUTUBE[j]))
+                    return TRUE;
+            continue;
+        }
+        if (strstr (uri, pats[i]))
             return TRUE;
     }
     return uri_has_ext (uri, VIDEO_EXT);
@@ -3701,8 +3731,26 @@ image_open (Win *w, const char *uri)
 static gboolean
 video_open (Win *w, const char *uri)
 {
-    if (!g_player || !*g_player || !is_web_or_file (uri))
+    if (!is_web_or_file (uri))
         return FALSE;
+
+    /*
+     * The mode is on and the click asked for the player, so say why
+     * nothing happened. Without this the link is simply followed and
+     * media mode looks broken rather than unconfigured.
+     */
+    if (!g_player || !*g_player) {
+        char *cfg = g_build_filename (g_get_user_config_dir (), g_app->default_app_id,
+                                      "config", NULL);
+        char *msg = g_strdup_printf ("media mode: no player is set.\n"
+                                     "Add to %s:\n"
+                                     "    player = mpv\n"
+                                     "or start with --player mpv", cfg);
+        toast_error (w, msg);
+        g_free (msg);
+        g_free (cfg);
+        return FALSE;
+    }
     return media_spawn (w, g_player, uri, uri);
 }
 
