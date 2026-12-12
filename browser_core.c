@@ -2148,6 +2148,14 @@ cfg_set (const char *k, const char *v)
     if (key_is (k, "clip_cmd"))      { set_str (&g_clip_cmd, v); return TRUE; }
     if (key_is (k, "player"))        { set_str (&g_player, v); return TRUE; }
     if (key_is (k, "image_viewer"))  { set_str (&g_image_viewer, v); return TRUE; }
+    /*
+     * --player turns the mode on as well as naming the player, so a
+     * launcher that passes it needs nothing else. Setting player in the
+     * config does not, because the config is also where someone names a
+     * player for the F2 key alone. This is for a window that should
+     * always start in the mode.
+     */
+    if (key_is (k, "media_mode"))    { g_media_mode = truthy (v); return TRUE; }
     if (key_is (k, "media_mode"))    { g_media_mode = truthy (v); return TRUE; }
     if (key_is (k, "player_match")) {
         g_strfreev (g_player_match);
@@ -2545,6 +2553,8 @@ usage (const char *argv0, gboolean to_stdout)
 "           no_dmabuf no_compositing no_gpu no_hw_decode (the same as the\n"
 "           --no-* flags, as settled preferences)\n"
 "           media_suspend (yes = --media-suspend; default no)\n"
+"           player image_viewer player_match\n"
+"           media_mode (yes = start in media mode, as --media does)\n"
 "           search_KEY (e.g. search_s = https://google.com/search?q={})\n"
 "\n"
 "misc:\n"

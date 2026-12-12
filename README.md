@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.52.0 (build …), md5 of the sources
+make version        # 4.53.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -111,7 +111,17 @@ it. Nothing happens until a player is set:
 ```
 player = umpv
 image_viewer = imv
+media_mode = yes
 ```
+
+`player` on its own only names the player, leaving `F2` to turn the mode
+on. `media_mode = yes` starts in it; `--player PROG` on the command line
+does both at once, which is what a launcher wants.
+
+The config file is `~/.config/<binary>/config` - `browser-mini/config`
+or `browser-big/config`. `--app-id` names the Wayland app_id and does
+not move the config. Give the player as an absolute path if the window
+runs as another user, since its `PATH` is not yours.
 
 Every link goes to the player by default - the player is what knows
 what it can play, and mpv with yt-dlp behind it covers far more sites
