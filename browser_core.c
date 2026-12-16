@@ -81,7 +81,7 @@ static int         g_windows;
 static char       *g_download_dir;
 
 /*
- * Media mode (F2): a <mod>+click on a video goes to `player` (mpv) and on
+ * Media mode (F2): a <mod>+click on a video goes to `player` and on
  * an image to `image_viewer` (imv) instead of being followed. The address,
  * or for an image the downloaded file, is appended as the last argument;
  * no shell is involved. --player on the command line starts in the mode.
@@ -2421,7 +2421,9 @@ usage (const char *argv0, gboolean to_stdout)
 "                      ctrl | alt | super | meta (default: ctrl)\n"
 "  --clip-cmd CMD      command used by %s+Y, gets the URL on stdin\n"
 "                      (default: \"%s\"; \"internal\" uses the GTK clipboard)\n"
-"  --player CMD        video player for media mode, e.g. mpv. Given here\n"
+"  --player CMD        video player for media mode, e.g. mpv-extended -n.\n"
+"                      Arguments are allowed; the address is appended.\n"
+"                      Given here\n"
 "                      it also starts the window in media mode\n"
 "  --image-viewer CMD  image viewer for media mode, e.g. imv. Images are\n"
 "                      downloaded first, the viewer gets the file\n"
@@ -3754,8 +3756,8 @@ video_open (Win *w, const char *uri)
                                       "config", NULL);
         char *msg = g_strdup_printf ("media mode: no player is set.\n"
                                      "Add to %s:\n"
-                                     "    player = mpv\n"
-                                     "or start with --player mpv", cfg);
+                                     "    player = mpv-extended -n\n"
+                                     "or start with --player 'mpv-extended -n'", cfg);
         toast_error (w, msg);
         g_free (msg);
         g_free (cfg);
@@ -6501,9 +6503,9 @@ media_mode_toggle (Win *w)
                                       "config", NULL);
         char *msg = g_strdup_printf ("F2 media mode: no player or image viewer is set.\n"
                                      "Add to %s:\n"
-                                     "    player = mpv\n"
+                                     "    player = mpv-extended -n\n"
                                      "    image_viewer = imv\n"
-                                     "or start with --player mpv", cfg);
+                                     "or start with --player 'mpv-extended -n'", cfg);
         toast_error (w, msg);
         g_free (msg);
         g_free (cfg);

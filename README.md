@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.53.0 (build …), md5 of the sources
+make version        # 4.54.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -109,7 +109,7 @@ on, `Ctrl+click` hands a link to an external player instead of following
 it. Nothing happens until a player is set:
 
 ```
-player = umpv
+player = mpv-extended -n
 image_viewer = imv
 media_mode = yes
 ```
