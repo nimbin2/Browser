@@ -127,7 +127,7 @@ static char       *g_profile;      /* NULL -> "default" */
 static gboolean    g_clear_data;
 static char       *g_user_agent;
 static char       *g_safari_version;  /* rewrite only the Version/ token */
-static gboolean    g_allow_popups; /* --allow-popups: window.open without a click */
+static gboolean    g_allow_popups = TRUE; /* --no-popups turns it off */
 static gboolean    g_follow_page_title = TRUE; /* see --title / --page-title */
 static char       *g_clip_cmd;     /* --clip-cmd, NULL -> wl-copy  */
 static gboolean    g_no_middle_paste = TRUE;  /* --enable-middle-click-paste */
@@ -136,6 +136,7 @@ static gboolean    g_load_bar       = TRUE;   /* the hairline while loading */
 static gboolean    g_no_gpu, g_no_dmabuf, g_no_compositing, g_no_hw_decode;
 static gboolean    g_no_jit;
 static gboolean    g_media_suspend;  /* --media-suspend: let WebKit do it again */
+static gboolean    g_dl_queue = TRUE; /* space out a "download all" loop */
 static gboolean    g_no_devtools;    /* --no-devtools: no inspector machinery at all */
 static gboolean    g_all_messages;    /* --all-messages: no deduplication */
 static gboolean    g_no_console;      /* --no-console: drop the page's logging */
@@ -2173,7 +2174,17 @@ cfg_set (const char *k, const char *v)
                         "e.g. 18.6 - ignoring '%s'\n", v);
         return TRUE;
     }
-    if (key_is (k, "popups"))        { g_allow_popups = !g_ascii_strcasecmp (v, "allow") || truthy (v); return TRUE; }
+    /* allow / block / deny as well as yes / no, because "block" is not
+     * one of the words truthy() knows and would otherwise read as yes. */
+    if (key_is (k, "popups")) {
+        if (key_is (v, "allow"))
+            g_allow_popups = TRUE;
+        else if (key_is (v, "block") || key_is (v, "deny") || key_is (v, "blocked"))
+            g_allow_popups = FALSE;
+        else
+            g_allow_popups = truthy (v);
+        return TRUE;
+    }
     if (key_is (k, "css"))           { set_str (&g_css_owned, v); g_css_path = g_css_owned; return TRUE; }
     if (key_is (k, "zoom"))          { g_zoom = CLAMP (g_ascii_strtod (v, NULL), ZOOM_MIN, ZOOM_MAX); return TRUE; }
     if (key_is (k, "private"))       { g_private = truthy (v); return TRUE; }
@@ -2205,6 +2216,7 @@ cfg_set (const char *k, const char *v)
     if (key_is (k, "no_gpu"))         { g_no_gpu         = truthy (v); return TRUE; }
     if (key_is (k, "no_hw_decode"))   { g_no_hw_decode   = truthy (v); return TRUE; }
     if (key_is (k, "media_suspend"))  { g_media_suspend  = truthy (v); return TRUE; }
+    if (key_is (k, "download_queue")) { g_dl_queue       = truthy (v); return TRUE; }
 
     if (key_is (k, "feature")) {           /* feature = Name[=on|off], repeatable */
         if (!g_features)
@@ -2459,6 +2471,11 @@ usage (const char *argv0, gboolean to_stdout)
 "                      (GST_PLUGIN_FEATURE_RANK), so software decodes\n"
 "                      the four to reach for when a machine comes back up\n"
 "                      and pages render blank or zero sized\n"
+"  --no-download-queue let a page ask for every download at once. On by\n"
+"                      default: WebKit keeps only the last of several\n"
+"                      download clicks made in one loop, so a \"download\n"
+"                      all\" button saves one file of four. The clicks are\n"
+"                      spaced 150ms apart instead (download_queue = no)\n"
 "  --media-suspend     let WebKit suspend a muted video that scrolls out\n"
 "                      of the viewport. Off by default: resuming one\n"
 "                      deadlocks the web process on a page full of muted\n"
@@ -2512,7 +2529,12 @@ usage (const char *argv0, gboolean to_stdout)
 "                      numbers and the result is no Safari that shipped,\n"
 "                      so sites that look the version up give up on it.\n"
 "                      A real one, e.g. 18.6 (safari_version = 18.6)\n"
-"  --allow-popups      let pages open windows without a click (Zoom,\n"
+"  --no-popups         refuse a window.open that no click started. Pages\n"\
+"                      may open windows by default: a refusal is silent,\n"\
+"                      WebKit just returns null, and a click stops\n"\
+"                      counting once the page has waited on a fetch, so\n"\
+"                      blocking cost more than it saved (popups = block)\n"\
+"  --allow-popups      accepted and already the default (Zoom,\n"
 "                      meeting and login flows that open a tab after a\n"
 "                      server round trip). popups = allow in a config file\n"
 "  --ua-chrome | --ua-win-chrome | --ua-win-edge | --ua-firefox | --ua-safari\n"
@@ -2555,6 +2577,7 @@ usage (const char *argv0, gboolean to_stdout)
 "           no_dmabuf no_compositing no_gpu no_hw_decode (the same as the\n"
 "           --no-* flags, as settled preferences)\n"
 "           media_suspend (yes = --media-suspend; default no)\n"
+"           download_queue (no = --no-download-queue; default yes)\n"
 "           player image_viewer player_match\n"
 "           media_mode (yes = start in media mode, as --media does)\n"
 "           search_KEY (e.g. search_s = https://google.com/search?q={})\n"
@@ -7353,6 +7376,39 @@ ucm_gone (gpointer data, GObject *where)
         g_ptr_array_remove_fast (g_ucms, where);
 }
 
+/*
+ * A "download all" button hands WebKit several blob urls in one loop,
+ * and only the last survives: a programmatic click on a download link
+ * replaces the download the gesture has already asked for, so four
+ * files arrive as one. Measured here - 1 of 4 from a plain loop, 4 of 4
+ * once the clicks are a tenth of a second apart.
+ *
+ * So the clicks are queued and let through one at a time. A blob url
+ * whose click is still waiting is held back from revokeObjectURL too: a
+ * page that revokes the moment it clicks would otherwise leave the
+ * queue holding a url that no longer resolves.
+ */
+static const char DL_QUEUE_JS[] =
+"if(!window.__bbDl){window.__bbDl=1;(function(){"
+"  var GAP=150,q=[],run=false,held=[];"
+"  var UP=window.URL||window.webkitURL,oRev=UP&&UP.revokeObjectURL;"
+"  if(oRev)UP.revokeObjectURL=function(u){"
+"    if(held.indexOf(u)>=0){setTimeout(function(){"
+"      try{oRev.call(UP,u);}catch(e){}},15000);return;}"
+"    return oRev.call(UP,u);};"
+"  function pump(){var f=q.shift();"
+"    if(!f){run=false;return;}"
+"    try{f();}catch(e){}"
+"    setTimeout(pump,GAP);}"
+"  var AP=HTMLAnchorElement.prototype,oClick=AP.click;"
+"  AP.click=function(){var self=this;"
+"    if(!self.hasAttribute('download'))return oClick.apply(self,arguments);"
+"    var h=self.getAttribute('href')||'';"
+"    if(h.slice(0,5)==='blob:')held.push(h);"
+"    q.push(function(){oClick.call(self);});"
+"    if(!run){run=true;setTimeout(pump,0);}};"
+"})();}";
+
 static WebKitUserContentManager *
 ucm_new (void)
 {
@@ -7362,6 +7418,14 @@ ucm_new (void)
     g_signal_connect (ucm, "script-message-received::wkStart",
                       G_CALLBACK (on_start_message), NULL);
     webkit_user_content_manager_register_script_message_handler (ucm, "wkStart", NULL);
+
+    if (g_dl_queue) {
+        WebKitUserScript *js = webkit_user_script_new (
+            DL_QUEUE_JS, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+            WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+        webkit_user_content_manager_add_script (ucm, js);
+        webkit_user_script_unref (js);
+    }
 
     if (g_app->ucm_ready)
         g_app->ucm_ready (ucm);
@@ -7931,6 +7995,10 @@ browser_main (int argc, char **argv, const BrowserApp *app)
             g_no_compositing = TRUE;
         } else if (!strcmp (a, "--no-hw-decode")) {
             g_no_hw_decode = TRUE;
+        } else if (!strcmp (a, "--no-popups")) {
+            g_allow_popups = FALSE;
+        } else if (!strcmp (a, "--no-download-queue")) {
+            g_dl_queue = FALSE;
         } else if (!strcmp (a, "--media-suspend")) {
             g_media_suspend = TRUE;
         } else if (!strcmp (a, "--enable-middle-click-paste")) {

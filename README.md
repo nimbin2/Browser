@@ -30,7 +30,7 @@ make                # build both
 make install        # into /usr/bin (PREFIX=... to change)
 make uninstall
 make clean
-make version        # 4.54.0 (build …), md5 of the sources
+make version        # 4.55.0 (build …), md5 of the sources
 ```
 
 ## Usage
@@ -101,6 +101,35 @@ microphone answers.
 `key = value`, `#` comments, colours as `RRGGBB[AA]`. The command line wins.
 Every key is also an option: `--hl=ff8800`. `-c PATH` reads one file only,
 `-n` reads none.
+
+## When "download all" saves one file of four
+
+A page that offers several files clicks a download link per file in one
+loop. WebKit keeps only the last: a programmatic click on a download
+link replaces the download the gesture already asked for. Measured on a
+four-file page - 1 arrived from a plain loop, 4 once the clicks were
+150 ms apart.
+
+So the clicks are queued and let through one at a time, and a `blob:`
+url whose click is still waiting is held back from `revokeObjectURL`,
+since a page that revokes as it clicks would leave a dead url in the
+queue.
+
+`--no-download-queue`, or `download_queue = no`, hands them to WebKit
+all at once again.
+
+## Popups
+
+Pages may open windows without a click. A refusal is silent - WebKit
+returns null and nothing is logged - and a click stops counting once
+the page has waited on a fetch, so blocking cost more than it saved.
+
+```
+popups = block
+```
+
+or `--no-popups`. `allow`, `block`, `deny`, `yes` and `no` are all
+understood.
 
 ## Media mode
 
